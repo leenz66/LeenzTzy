@@ -379,15 +379,24 @@ function Library.CreateWindow(config)
 	Window._activeTabRef = nil
 	Window._activeSubTabRef = nil
 
-	local currentScale = 0.90
-	local minScale = 0.5
-	local maxScale = 1.5
+	-- ============================================================
+	-- ⭐ UKURAN WINDOW: RESIZE LEBAR/TINGGI BEBAS, ISI IKUT MENGECIL
+	-- ============================================================
+	local BASE_W = 640                 -- lebar layout acuan; window lebih sempit dari ini => isi ikut mengecil
+	local MIN_W, MIN_H = 340, 220
+	local MIN_SCALE, MAX_SCALE = 0.5, 1.35
+
+	local viewport = ScreenGui.AbsoluteSize
+	if viewport.X < 200 or viewport.Y < 200 then viewport = Vector2.new(1280, 720) end
+
+	local winH = math.clamp(viewport.Y * 0.85, MIN_H, 620)
+	local winW = math.clamp(winH * 1.65, MIN_W, math.max(MIN_W, viewport.X * 0.95))
 
 	local MainFrame = Instance.new("Frame")
 	MainFrame.Name = "MainFrame"
-	MainFrame.Size = UDim2.new(0.92, 0, 0.92, 0)
-	MainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
-	MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+	MainFrame.AnchorPoint = Vector2.new(0, 0)
+	MainFrame.Position = UDim2.fromOffset((viewport.X - winW) / 2, (viewport.Y - winH) / 2)
+	MainFrame.Size = UDim2.fromOffset(winW, winH)
 	MainFrame.BackgroundColor3 = COLOR_BG
 	MainFrame.BackgroundTransparency = 0
 	MainFrame.BorderSizePixel = 0
@@ -404,26 +413,42 @@ function Library.CreateWindow(config)
 	MainStroke.Parent = MainFrame
 
 	local UIScale = Instance.new("UIScale")
-	UIScale.Scale = currentScale
+	UIScale.Scale = 1
 	UIScale.Parent = MainFrame
 
-	local AspectRatio = Instance.new("UIAspectRatioConstraint")
-	AspectRatio.AspectRatio = 1.65
-	AspectRatio.AspectType = Enum.AspectType.FitWithinMaxSize
-	AspectRatio.DominantAxis = Enum.DominantAxis.Height
-	AspectRatio.Parent = MainFrame
+	-- ============================================================
+	-- ⭐ AUTO-FIT TEKS: teks kepanjangan otomatis mengecil, tidak kepotong
+	-- (tambahkan  obj:SetAttribute("NoFit", true)  kalau ada label yang mau dikecualikan)
+	-- ============================================================
+	local FIT_MIN_TEXT = 8
+	local function AutoFitText(obj)
+		if not (obj:IsA("TextLabel") or obj:IsA("TextButton")) then return end
+		task.defer(function()
+			if not obj.Parent then return end
+			if obj:GetAttribute("NoFit") then return end
+			if obj.AutomaticSize ~= Enum.AutomaticSize.None then return end
+			if obj.TextTruncate ~= Enum.TextTruncate.None then return end
+			if obj.Size.Y.Scale <= 0 and obj.Size.Y.Offset <= 0 then return end
+			if obj:FindFirstChildOfClass("UITextSizeConstraint") then return end
+			local constraint = Instance.new("UITextSizeConstraint")
+			constraint.MaxTextSize = obj.TextSize
+			constraint.MinTextSize = math.min(FIT_MIN_TEXT, obj.TextSize)
+			constraint.Parent = obj
+			obj.TextScaled = true
+		end)
+	end
+	MainFrame.DescendantAdded:Connect(AutoFitText)
 
-	local SizeConstraint = Instance.new("UISizeConstraint")
-	SizeConstraint.MinSize = Vector2.new(620, 360)
-	SizeConstraint.MaxSize = Vector2.new(1400, 900)
-	SizeConstraint.Parent = MainFrame
-
+	-- ============================================================
+	-- HANDLE RESIZE: pojok (lebar+tinggi), tepi kanan (lebar), tepi bawah (tinggi)
+	-- ============================================================
 	local ResizeHandle = Instance.new("Frame")
 	ResizeHandle.Name = "ResizeHandle"
 	ResizeHandle.Size = UDim2.new(0, 16, 0, 16)
 	ResizeHandle.AnchorPoint = Vector2.new(1, 1)
 	ResizeHandle.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
 	ResizeHandle.BorderSizePixel = 0
+	ResizeHandle.Active = true
 	ResizeHandle.ZIndex = 10
 	ResizeHandle.Parent = ScreenGui
 
@@ -445,15 +470,46 @@ function Library.CreateWindow(config)
 	ApplyIcon(HandleIcon, "move")
 	HandleIcon.Parent = ResizeHandle
 
+	local function MakeEdge(name)
+		local e = Instance.new("Frame")
+		e.Name = name
+		e.BackgroundTransparency = 1
+		e.BorderSizePixel = 0
+		e.Active = true
+		e.ZIndex = 10
+		e.Parent = ResizeHandle   -- ikut hilang saat ResizeHandle disembunyikan
+		return e
+	end
+	local RightEdge = MakeEdge("RightEdge")
+	local BottomEdge = MakeEdge("BottomEdge")
+
 	local function UpdateHandlePosition()
 		local pos = MainFrame.AbsolutePosition
 		local size = MainFrame.AbsoluteSize
 		ResizeHandle.Position = UDim2.new(0, pos.X + size.X - 4, 0, pos.Y + size.Y - 4)
+		-- posisi edge relatif terhadap pojok kiri-atas ResizeHandle
+		RightEdge.Position = UDim2.fromOffset(13, 64 - size.Y)
+		RightEdge.Size = UDim2.fromOffset(14, math.max(10, size.Y - 68))
+		BottomEdge.Position = UDim2.fromOffset(80 - size.X, 13)
+		BottomEdge.Size = UDim2.fromOffset(math.max(10, size.X - 84), 14)
 	end
 
+	local function ApplyLayout()
+		local vp = ScreenGui.AbsoluteSize
+		if vp.X < 200 or vp.Y < 200 then vp = viewport end
+		winW = math.clamp(winW, MIN_W, math.max(MIN_W, vp.X))
+		winH = math.clamp(winH, MIN_H, math.max(MIN_H, vp.Y))
+		-- skala ikut LEBAR window: makin sempit => teks & fitur makin kecil
+		local s = math.clamp(winW / BASE_W, MIN_SCALE, MAX_SCALE)
+		UIScale.Scale = s
+		MainFrame.Size = UDim2.fromOffset(winW / s, winH / s)
+		UpdateHandlePosition()
+	end
+
+	ApplyLayout()
 	MainFrame:GetPropertyChangedSignal("AbsolutePosition"):Connect(UpdateHandlePosition)
 	MainFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(UpdateHandlePosition)
-	UIScale:GetPropertyChangedSignal("Scale"):Connect(UpdateHandlePosition)
+	ScreenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(ApplyLayout)
 
 	task.spawn(function()
 		while MainFrame.Parent do
@@ -462,31 +518,36 @@ function Library.CreateWindow(config)
 		end
 	end)
 
-	local resizing = false
-	local resizeStartInput = nil
-	local resizeStartScale = nil
-
-	ResizeHandle.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			resizing = true
-			resizeStartInput = input.Position
-			resizeStartScale = currentScale
-		end
-	end)
+	local resizing = nil
+	local function AttachResize(handle, axisX, axisY)
+		handle.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				resizing = {
+					input = input, axisX = axisX, axisY = axisY,
+					startPos = input.Position, startW = winW, startH = winH,
+				}
+			end
+		end)
+	end
+	AttachResize(ResizeHandle, true, true)
+	AttachResize(RightEdge, true, false)
+	AttachResize(BottomEdge, false, true)
 
 	UserInputService.InputChanged:Connect(function(input)
-		if resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-			local delta = input.Position - resizeStartInput
-			local scaleChange = (delta.X + delta.Y) / 200
-			local newScale = math.clamp(resizeStartScale + scaleChange, minScale, maxScale)
-			UIScale.Scale = newScale
-			currentScale = newScale
+		if not resizing then return end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input == resizing.input then
+			local d = input.Position - resizing.startPos
+			if resizing.axisX then winW = resizing.startW + d.X end
+			if resizing.axisY then winH = resizing.startH + d.Y end
+			ApplyLayout()
 		end
 	end)
 
 	UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			resizing = false
+		if resizing and (input == resizing.input
+			or input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch) then
+			resizing = nil
 		end
 	end)
 
