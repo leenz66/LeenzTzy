@@ -1,5 +1,5 @@
 local urls = {
-    [142823291]  = "https://api.polsec.net/loader/4add2595b21acb82/bf0721e5ae591322", -- MM2
+    [66654135]  = "https://api.polsec.net/loader/4add2595b21acb82/bf0721e5ae591322", -- MM2
     [6739698191] = "https://api.polsec.net/loader/4add2595b21acb82/49c387fca2d4e36d", -- VD
 }
 
